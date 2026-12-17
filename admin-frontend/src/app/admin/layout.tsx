@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
-import { setUser, setLoading, clearAuth, toggleSidebar } from "@/store";
+import { setUser, setLoading, toggleSidebar } from "@/store";
 import { getUser, logout } from "@/lib/api/auth";
+import { clearLocalAuth } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
@@ -46,21 +47,32 @@ export default function AdminLayout({
   const dispatch = useAppDispatch();
   const { user, isAuthenticated } = useAppSelector((s) => s.auth);
   const { sidebarCollapsed } = useAppSelector((s) => s.ui);
+  const [authVerified, setAuthVerified] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const verify = async () => {
       try {
         dispatch(setLoading(true));
         const u = await getUser();
-        dispatch(setUser(u));
+        if (active) {
+          dispatch(setUser(u));
+          setAuthVerified(true);
+        }
       } catch {
-        dispatch(clearAuth());
-        router.push("/login");
+        if (active) {
+          await clearLocalAuth(dispatch);
+          router.replace("/login");
+        }
+      } finally {
+        if (active) dispatch(setLoading(false));
       }
     };
-    if (!user) verify();
-    else dispatch(setLoading(false));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void verify();
+    return () => {
+      active = false;
+    };
+  }, [dispatch, router]);
 
   const handleLogout = async () => {
     try {
@@ -68,11 +80,11 @@ export default function AdminLayout({
     } catch {
       /* silent */
     }
-    dispatch(clearAuth());
-    router.push("/login");
+    await clearLocalAuth(dispatch);
+    router.replace("/login");
   };
 
-  if (!isAuthenticated) {
+  if (!authVerified || !isAuthenticated) {
     return (
       <div className="h-screen flex items-center justify-center bg-bg-primary">
         <div className="flex gap-1.5">

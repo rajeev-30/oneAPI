@@ -157,8 +157,7 @@ export function ModelSelector({ standalone = false }: ModelSelectorProps) {
       const q = search.toLowerCase();
       list = list.filter(
         (m) =>
-          m.name?.toLowerCase().includes(q) ||
-          m.provider?.name?.toLowerCase().includes(q),
+          m.name?.toLowerCase().includes(q) || m.slug?.toLowerCase().includes(q),
       );
     }
 
@@ -179,7 +178,7 @@ export function ModelSelector({ standalone = false }: ModelSelectorProps) {
     : selectedModelData;
 
   const selectedProviderKey = selectedModelData
-    ? getProviderKey(selectedModelData.provider?.slug ?? "")
+    ? getProviderKey(selectedModelData?.slug?.split("/")[0] ?? "")
     : "other";
 
   // ── Trigger button ──────────────────────────────────────────────────────────

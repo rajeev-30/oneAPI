@@ -1,6 +1,8 @@
 import axios from "axios";
 import { API_BASE_URL } from "@/lib/utils/constants";
 import type { ApiResponse } from "@/types";
+import { store } from "@/store";
+import { clearLocalAuth } from "@/lib/auth/session";
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -17,18 +19,18 @@ apiClient.interceptors.response.use(
   (error) => {
     // Check if we received a response from the server
     if (error.response) {
-      // const status = error.response.status;
+      const status = error.response.status;
       const data = error.response.data as { message?: string; isLoginRequired?: boolean };
 
-      // // Optional: handle 401 and redirect to login if required
-      // if (status === 401 && data?.isLoginRequired) {
-      //   if (typeof window !== "undefined") {
-      //     const path = window.location.pathname;
-      //     if (!path.startsWith("/login") && !path.startsWith("/signup")) {
-      //       window.location.href = "/login";
-      //     }
-      //   }
-      // }
+      if (status === 401 && data?.isLoginRequired && typeof window !== "undefined") {
+        const path = window.location.pathname;
+        if (!path.startsWith("/login") && !path.startsWith("/signup")) {
+          const redirect = encodeURIComponent(`${path}${window.location.search}`);
+          void clearLocalAuth(store.dispatch).finally(() => {
+            window.location.replace(`/login?redirect=${redirect}`);
+          });
+        }
+      }
 
       // Reject with server-provided message or a fallback
       return Promise.reject(new Error(data?.message || "Something went wrong. Please try again later."));

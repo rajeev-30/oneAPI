@@ -7,6 +7,8 @@ import { groqChat } from "@services/groq.service";
 import { openaiChat } from "./openai.service";
 import { AppError } from "../types/errors";
 import { openrouterChat } from "./openrouter.service";
+import { llm7Chat } from "./llm7.service";
+import { kiloChat } from "./kilo.service";
 
 
 interface RouteOptions {
@@ -42,6 +44,12 @@ export async function* routeToProvider(options: RouteOptions): AsyncGenerator<Ch
             break;
         case "openrouter":
             yield* openrouterChat(options);
+            break;
+        case "llm7":
+            yield* llm7Chat(options);
+            break;
+        case "kilo":
+            yield* kiloChat(options);
             break;
         default:
             throw new AppError(`'${providerSlug}' is not supported yet`, 400, "NOT_SUPPORTED", "Please choose a different model");

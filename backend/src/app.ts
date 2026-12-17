@@ -33,4 +33,9 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use("/api/v1", routes);
 
+//Health check endpoint
+app.get("/api/v1/health", (req, res) => {
+  res.status(200).json({ status: "ok", success: true , timestamp: new Date().toISOString() });
+});
+
 export default app;

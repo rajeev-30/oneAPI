@@ -5,8 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import { toggleSidebar } from "@/store/slices/uiSlice";
-import { clearAuth } from "@/store/slices/authSlice";
 import { logout as logoutApi } from "@/lib/api/auth";
+import { clearLocalAuth } from "@/lib/auth/session";
 import {
   LogOut,
   ChevronDown,
@@ -185,12 +185,16 @@ export function Navbar() {
   }, []);
 
   const handleLogout = async () => {
+    let remoteLogoutFailed = false;
     try {
       await logoutApi();
-      dispatch(clearAuth());
-      router.push("/login");
     } catch {
-      toast.error("Logout failed!");
+      remoteLogoutFailed = true;
+    }
+    await clearLocalAuth(dispatch);
+    router.replace("/login");
+    if (remoteLogoutFailed) {
+      toast.error("Signed out locally, but server logout could not be completed.");
     }
   };
 

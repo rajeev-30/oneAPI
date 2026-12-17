@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
-import { setUser, setLoading, clearAuth } from "@/store/slices/authSlice";
+import { setUser, setLoading } from "@/store/slices/authSlice";
 import { setMobile } from "@/store/slices/uiSlice";
 import { getUser } from "@/lib/api/auth";
 import { Navbar } from "@/components/layout/navbar";
+import { clearLocalAuth } from "@/lib/auth/session";
 
 export default function DashboardLayout({
   children,
@@ -15,23 +16,34 @@ export default function DashboardLayout({
 }) {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, isAuthenticated } = useAppSelector((s) => s.auth);
+  const { isAuthenticated } = useAppSelector((s) => s.auth);
+  const [authVerified, setAuthVerified] = useState(false);
 
   // Auth guard
   useEffect(() => {
+    let active = true;
     const verify = async () => {
       try {
         dispatch(setLoading(true));
         const userData = await getUser();
-        dispatch(setUser(userData));
+        if (active) {
+          dispatch(setUser(userData));
+          setAuthVerified(true);
+        }
       } catch {
-        dispatch(clearAuth());
-        router.push("/login");
+        if (active) {
+          await clearLocalAuth(dispatch);
+          router.replace("/login");
+        }
+      } finally {
+        if (active) dispatch(setLoading(false));
       }
     };
-    if (!user) verify();
-    else dispatch(setLoading(false));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    void verify();
+    return () => {
+      active = false;
+    };
+  }, [dispatch, router]);
 
   // Mobile detection
   useEffect(() => {
@@ -41,7 +53,7 @@ export default function DashboardLayout({
     return () => window.removeEventListener("resize", check);
   }, [dispatch]);
 
-  if (!isAuthenticated) {
+  if (!authVerified || !isAuthenticated) {
     return (
       <div className="h-screen flex items-center justify-center bg-surface-primary">
         <div className="flex gap-1.5">

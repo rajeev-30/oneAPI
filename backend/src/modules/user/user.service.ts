@@ -6,13 +6,25 @@ import { AppError } from '../../types/errors';
 import { getRedisClient } from '@config/redis';
 
 const getUserCacheKey = (userId: string): string => `user:${userId}`;
+export const AUTH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+const cacheUser = async (userId: string, user: any): Promise<void> => {
+    const userData = typeof user.toObject === "function" ? user.toObject() : { ...user };
+    delete userData.password;
+    await getRedisClient().set(
+        getUserCacheKey(userId),
+        JSON.stringify(userData),
+        "EX",
+        AUTH_TOKEN_TTL_SECONDS,
+    );
+}
 
 const comparePassword = async (password: string, userPassword: string): Promise<boolean> => {
     return await bcrypt.compare(password, userPassword);
 }
 
-export const generateAuthToken = (userId: string) : String => {
-    return jwt.sign({ userId }, process.env.JWT_SECRET as string, { expiresIn: '30d' });
+export const generateAuthToken = (userId: string): string => {
+    return jwt.sign({ userId }, process.env.JWT_SECRET as string, { expiresIn: AUTH_TOKEN_TTL_SECONDS });
 }
 
 const hashPassword = async (password: string): Promise<string> => {
@@ -21,8 +33,6 @@ const hashPassword = async (password: string): Promise<string> => {
 }
 
 export const signupService = async (body: unknown) => {
-    const redis = getRedisClient();
-
     const result = signupSchema.safeParse(body);
     if(!result.success){
         throw new AppError(result.error.issues[0].message, 400, "VALIDATION_ERROR", result.error.issues);
@@ -38,13 +48,11 @@ export const signupService = async (body: unknown) => {
     const newUser = new User({ name, email, password: hashedPass });
     await newUser.save();
 
-    const cacheKey = getUserCacheKey(newUser._id.toString());
-    await redis.set(cacheKey, JSON.stringify(newUser));
+    await cacheUser(newUser._id.toString(), newUser);
     return newUser;
 }
 
 export const loginService = async (body: unknown) => {
-    const redis = getRedisClient();
     const result = loginSchema.safeParse(body);
     if(!result.success){
         throw new AppError(result.error.issues[0].message, 400, "VALIDATION_ERROR", result.error.issues);
@@ -56,8 +64,7 @@ export const loginService = async (body: unknown) => {
         throw new AppError("Invalid email or password", 401, "UNAUTHORIZED", "Please provide valid credentials");
     }
 
-    const cacheKey = getUserCacheKey(user._id.toString());
-    await redis.set(cacheKey, JSON.stringify(user));
+    await cacheUser(user._id.toString(), user);
     return user;
 }
 
@@ -67,7 +74,19 @@ export const getUserService = async (userId: string) => {
     
     const cached = await redis.get(cacheKey);
     if (cached) {
-        return JSON.parse(cached);
+        const cachedUser = JSON.parse(cached);
+        const cachedTtl = await redis.ttl(cacheKey);
+        const hadPassword = Boolean(cachedUser.password);
+        delete cachedUser.password;
+        if ((hadPassword && cachedTtl >= 0) || cachedTtl === -1) {
+            await redis.set(
+                cacheKey,
+                JSON.stringify(cachedUser),
+                "EX",
+                cachedTtl >= 0 ? Math.max(cachedTtl, 1) : AUTH_TOKEN_TTL_SECONDS,
+            );
+        }
+        return cachedUser;
     }
 
     const user = await User.findById(userId).select("-password");
@@ -75,12 +94,16 @@ export const getUserService = async (userId: string) => {
         throw new AppError("User not found", 404, "NOT_FOUND", "Please provide a valid user ID");
     }
 
-    await redis.set(cacheKey, JSON.stringify(user));
+    await cacheUser(userId, user);
     return user;
 }
 
-export const updateUserService = async (userId: string, body: unknown) => {
+export const logoutService = async (userId: string): Promise<void> => {
     const redis = getRedisClient();
+    await redis.del(getUserCacheKey(userId));
+}
+
+export const updateUserService = async (userId: string, body: unknown) => {
     const cacheKey = getUserCacheKey(userId);
 
     const result = signupSchema.partial().safeParse(body);
@@ -98,6 +121,6 @@ export const updateUserService = async (userId: string, body: unknown) => {
         throw new AppError("User not found", 404, "NOT_FOUND", "Please provide a valid user ID");
     }
 
-    await redis.set(cacheKey, JSON.stringify(updatedUser));
+    await cacheUser(userId, updatedUser);
     return updatedUser;
 }
